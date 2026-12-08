@@ -5,27 +5,30 @@ Manual EDP listing uniqueness test (``edp_edps_unique`` marker).
 WHAT THIS IS (plain English)
 ================================================================================
 
-``GET /edps/{origin}`` is meant to list the extended definition property (EDP)
-defining terms for an authority (e.g. ``caDSR`` for CDEs). Each EDP is identified
-by its ``origin_id`` + ``origin_version``. This test asserts the listing contains
-each EDP **once** — no unexpected duplicate ``(origin_id, origin_version)`` rows.
+``GET /edps/{origin}`` returns EDP defining terms for an authority (e.g. ``caDSR``
+for CDEs). This test uses the same uniqueness key as DATATEAM-508 / MDB term
+dedup: ``(origin_name, origin_id, origin_version, value)``.
 
-MDB term-node uniqueness uses ``(origin_name, origin_id, origin_version, value)``.
-Some caDSR defining terms can therefore appear more than once under the listing
-key ``(origin_id, origin_version)`` without being redundant under the term-dedup
-rule. Those residuals are listed in
-``data/edp_edps_unique_cases.json`` → ``allowed_duplicate_edps`` and are ignored
-for the pass/fail assertion. Any **new** duplicate not on that allowlist fails.
+Two listing rows that share only ``origin_id`` + ``origin_version`` but have
+different ``value`` (two CDE titles) are **not** duplicates. Rows that match on
+all four fields are redundant term nodes and fail.
 
-``CRDC`` has no allowlisted residuals and must stay fully unique by
-``(origin_id, origin_version)``.
+**CRDC:** must have zero duplicate 4-tuples (strict).
+
+**caDSR:** legacy duplicate term nodes remain on STS until Neo4j cleanup.
+DATATEAM-722 / bento-mdb PR 197 prevents new same-key inserts. For caDSR we
+compare live duplicate **counts** to a checked-in baseline
+(``duplicate_drift_baselines`` in case JSON): fail only on **new** duplicate
+4-tuples or **higher** counts than baseline. When cleanup reaches zero dupes,
+remove the baseline entry and use strict zero for caDSR again.
 
 ================================================================================
 WHERE THE DATA COMES FROM
 ================================================================================
 
-- ``data/edp_edps_unique_cases.json`` — ``origins`` plus optional
-  ``allowed_duplicate_edps`` keyed by origin.
+- ``data/edp_edps_unique_cases.json`` — ``origins`` and optional
+  ``duplicate_drift_baselines`` per origin.
+- Baseline snapshot: ``data/baselines/cadsr_edps_508_duplicate_baseline_2026-10-21.json``.
 - STS: session ``api_client`` — ``GET /edps/{origin}`` (no limit → all rows).
 
 ================================================================================
@@ -36,13 +39,15 @@ HOW TO RUN
 
     pytest tests/test_manual/test_edp_edps_no_duplicates.py -m edp_edps_unique -v
 
-Uses ``STS_BASE_URL`` (default QA).
+Uses ``STS_BASE_URL`` (default QA). caDSR drift baseline is applied for any
+base URL; counts on non-QA tiers may differ from the QA snapshot.
 """
 from __future__ import annotations
 
 import json
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -50,12 +55,18 @@ import pytest
 
 from sts_test_framework.client import APIClient, full_url
 from sts_test_framework.config import project_root
+from sts_test_framework.edp_edps_drift import compare_dups_to_baseline, load_drift_baseline
 
 logger = logging.getLogger(__name__)
 
 _EDPS_UNIQUE_DATA_FILE = project_root() / "data" / "edp_edps_unique_cases.json"
 
-# Cached payload so origins + allowlist load once per session.
+_DRIFT_POLICY_NOTE = (
+    "caDSR: no-drift vs checked-in 508 duplicate baseline (DATATEAM-722 prevent "
+    "merged; legacy dupes frozen until graph cleanup). Fail = new 4-tuple or count "
+    "increase. CRDC: strict zero duplicates."
+)
+
 _CASES_PAYLOAD: dict[str, Any] | None = None
 
 
@@ -80,16 +91,13 @@ def _load_origins() -> list[str]:
     return [str(o) for o in origins]
 
 
-def _allowed_triples_for_origin(origin: str) -> set[tuple[str, str]]:
-    """Return allowlisted (origin_id, origin_version) pairs for an origin."""
+def _baseline_path_for_origin(origin: str) -> Path | None:
     payload = _load_cases_payload()
-    by_origin = payload.get("allowed_duplicate_edps") or {}
-    entries = by_origin.get(origin) or []
-    return {
-        (str(e["origin_id"]), str(e["origin_version"]))
-        for e in entries
-        if isinstance(e, dict) and e.get("origin_id") is not None and e.get("origin_version") is not None
-    }
+    by_origin = payload.get("duplicate_drift_baselines") or {}
+    rel = by_origin.get(origin)
+    if not rel:
+        return None
+    return project_root() / str(rel)
 
 
 def _edps_list_path(origin_name: str) -> str:
@@ -97,38 +105,60 @@ def _edps_list_path(origin_name: str) -> str:
     return f"/edps/{quote(origin_name, safe='')}"
 
 
-def _triple(term: dict[str, Any]) -> tuple[str, str]:
-    """EDP identity within an origin: (origin_id, origin_version)."""
-    return (str(term.get("origin_id")), str(term.get("origin_version")))
+def _term_key(term: dict[str, Any], path_origin: str) -> tuple[str, str, str, str]:
+    """DATATEAM-508 uniqueness key: (origin_name, origin_id, origin_version, value)."""
+    origin_name = term.get("origin_name")
+    if origin_name is None or str(origin_name).strip() == "":
+        origin_name = path_origin
+    value = term.get("value")
+    if value is None:
+        value = ""
+    return (
+        str(origin_name),
+        str(term.get("origin_id")),
+        str(term.get("origin_version")),
+        str(value),
+    )
 
 
 def _dup_report(
-    dups: dict[tuple[str, str], int],
-    values_by_triple: dict[tuple[str, str], Any],
+    dups: dict[tuple[str, str, str, str], int],
+    samples_by_key: dict[tuple[str, str, str, str], list[dict[str, Any]]],
 ) -> dict[str, dict[str, Any]]:
-    """Human-readable duplicate report keyed by origin_id/version."""
-    return {
-        f"{oid}/{ver}": {"count": c, "value": values_by_triple.get((oid, ver))}
-        for (oid, ver), c in sorted(dups.items(), key=lambda kv: -kv[1])
-    }
+    """Human-readable duplicate report keyed by the 508 4-tuple."""
+    report: dict[str, dict[str, Any]] = {}
+    for key, count in sorted(dups.items(), key=lambda kv: -kv[1]):
+        origin_name, origin_id, origin_version, value = key
+        samples = samples_by_key.get(key, [])
+        report[f"{origin_name}/{origin_id}/{origin_version}/{value}"] = {
+            "count": count,
+            "origin_name": origin_name,
+            "origin_id": origin_id,
+            "origin_version": origin_version,
+            "value": value,
+            "handles": [s.get("handle") for s in samples[:5]],
+            "nanoids": [s.get("nanoid") for s in samples[:5]],
+        }
+    return report
 
 
 @pytest.mark.edp_edps_unique
 @pytest.mark.parametrize("origin", _load_origins(), ids=lambda o: o)
 def test_edps_listing_has_no_duplicate_edps(api_client: APIClient, origin: str):
     """
-    GET /edps/{origin} must list each EDP (origin_id, origin_version) once,
-    except for allowlisted residuals in edp_edps_unique_cases.json.
+    GET /edps/{origin} — DATATEAM-508 duplicate check.
 
-    Steps:
-    1. GET /edps/{origin} (no limit → all defining terms in one response)
-    2. Count rows per (origin_id, origin_version) triple
-    3. Split duplicates into allowlisted vs unexpected; fail only on unexpected
+    CRDC: no duplicate 4-tuples. caDSR: no drift vs baseline when configured.
     """
     list_path = _edps_list_path(origin)
     list_url = full_url(api_client, list_path)
-    print(f"\n--- EDP listing uniqueness: {origin} ---")
+    baseline_path = _baseline_path_for_origin(origin)
+    print(f"\n--- EDP listing uniqueness (DATATEAM-508): {origin} ---")
+    print(f"  {_DRIFT_POLICY_NOTE}")
+    if baseline_path:
+        print(f"  drift baseline: {baseline_path.relative_to(project_root())}")
     print(f"  STS edps GET: {list_url}")
+    logger.info("%s origin=%s baseline=%s", _DRIFT_POLICY_NOTE, origin, baseline_path)
 
     res = api_client.get(list_path)
     print(f"  STS edps HTTP: {res.status_code} in {res.duration:.3f}s")
@@ -141,56 +171,66 @@ def test_edps_listing_has_no_duplicate_edps(api_client: APIClient, origin: str):
     )
     assert body, f"STS edps {list_url}: expected non-empty defining-term list"
 
-    triples = [_triple(t) for t in body if isinstance(t, dict)]
-    counts = Counter(triples)
+    keys = [_term_key(t, origin) for t in body if isinstance(t, dict)]
+    counts = Counter(keys)
     dups = {k: c for k, c in counts.items() if c > 1}
-    allowed = _allowed_triples_for_origin(origin)
-    allowed_dups = {k: c for k, c in dups.items() if k in allowed}
-    unexpected_dups = {k: c for k, c in dups.items() if k not in allowed}
-    stale_allowlist = sorted(allowed - set(dups.keys()))
+
+    samples_by_key: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for term in body:
+        if not isinstance(term, dict):
+            continue
+        key = _term_key(term, origin)
+        if key in dups:
+            samples_by_key[key].append(term)
 
     print(
-        f"  rows={len(body)} unique_edps={len(counts)} "
-        f"duplicated_edps={len(dups)} allowlisted_dups={len(allowed_dups)} "
-        f"unexpected_dups={len(unexpected_dups)}"
+        f"  rows={len(body)} unique_508_keys={len(counts)} "
+        f"duplicated_keys={len(dups)}"
     )
 
-    values_by_triple = {
-        _triple(t): t.get("value")
-        for t in body
-        if isinstance(t, dict) and _triple(t) in dups
-    }
-    if allowed_dups:
-        print(
-            "  allowlisted duplicates (known residual): "
-            f"{json.dumps(_dup_report(allowed_dups, values_by_triple), indent=2)}"
+    if baseline_path is None:
+        assert not dups, (
+            f"/edps/{origin}: {len(body)} rows but only {len(counts)} unique "
+            f"(origin_name, origin_id, origin_version, value) keys — "
+            f"{len(dups)} DATATEAM-508 duplicate group(s).\n"
+            f"  duplicate 4-tuple -> {{count, handles, nanoids}}: "
+            f"{json.dumps(_dup_report(dups, samples_by_key), indent=2)}"
         )
-    if stale_allowlist:
-        stale_report = [f"{oid}/{ver}" for oid, ver in stale_allowlist]
-        print(
-            "  WARN stale allowlist entries (no longer duplicated; safe to remove): "
-            f"{stale_report}"
+        print(f"  PASS {origin}: {len(body)} rows; DATATEAM-508 duplicates=0\n")
+        logger.info(
+            "PASS edp_edps_unique %s rows=%s unique=%s",
+            origin,
+            len(body),
+            len(counts),
         )
-        logger.warning(
-            "edp_edps_unique %s stale allowlist entries: %s", origin, stale_report
-        )
+        return
 
-    assert not unexpected_dups, (
-        f"/edps/{origin}: {len(body)} rows but only {len(counts)} unique EDP "
-        f"(origin_id, origin_version) triples — {len(unexpected_dups)} unexpected "
-        f"EDP(s) duplicated (allowlisted residuals excluded).\n"
-        f"  unexpected duplicate triple -> {{count, value}}: "
-        f"{json.dumps(_dup_report(unexpected_dups, values_by_triple), indent=2)}"
-    )
+    baseline = load_drift_baseline(baseline_path)
+    baseline_groups = baseline["groups"]
 
+    if not dups and baseline_groups:
+        print(
+            f"  PASS {origin}: all baseline duplicate groups resolved "
+            f"({len(baseline_groups)} were in baseline). "
+            "Consider removing duplicate_drift_baselines and enabling strict zero.\n"
+        )
+        logger.info("PASS edp_edps_unique %s all baseline dups resolved", origin)
+        return
+
+    result = compare_dups_to_baseline(dups, baseline_groups)
+    if result.resolved_keys:
+        print(
+            f"  cleanup progress: {len(result.resolved_keys)} baseline duplicate "
+            f"group(s) no longer duplicated (first 5): {result.resolved_keys[:5]}"
+        )
     print(
-        f"  PASS {origin}: {len(body)} rows; unexpected duplicates=0 "
-        f"(allowlisted={len(allowed_dups)})\n"
+        f"  PASS {origin} (no drift): duplicate_groups={result.current_duplicate_groups} "
+        f"max_count={result.max_count}\n"
     )
     logger.info(
-        "PASS edp_edps_unique %s rows=%s unique=%s allowlisted_dups=%s",
+        "PASS edp_edps_unique %s drift_ok groups=%s max_count=%s resolved=%s",
         origin,
-        len(body),
-        len(counts),
-        len(allowed_dups),
+        result.current_duplicate_groups,
+        result.max_count,
+        len(result.resolved_keys),
     )
