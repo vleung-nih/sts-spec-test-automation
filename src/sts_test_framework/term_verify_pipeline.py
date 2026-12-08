@@ -113,6 +113,9 @@ class TermVerifyPipeline:
         print(f"Extract: {len(query_rows)} query rows \u2192 {query_csv.name}")
         return summary_csv, query_csv
 
+    def before_extract(self, client: APIClient) -> None:
+        """Hook before YAML extract. CCDI-DCC uses this to pin remote Enum URLs."""
+
     # ------------------------------------------------------------- discovery
 
     def discover_version(self, client: APIClient) -> str | None:
@@ -527,13 +530,14 @@ class TermVerifyPipeline:
         query_csv = out_dir / f"{self.csv_prefix}_enum_terms_for_verification.csv"
         enriched_csv = out_dir / f"{self.csv_prefix}_enum_terms_for_verification_enriched.csv"
 
+        client = APIClient(base_url)
+
         if not args.skip_extract:
+            self.before_extract(client)
             self.run_extract(yaml_path, out_dir)
         elif not query_csv.exists():
             print(f"--skip-extract but missing {query_csv}", file=sys.stderr)
             sys.exit(2)
-
-        client = APIClient(base_url)
 
         if not args.skip_enrich:
             _, enriched_path = self.run_enrich(client, query_csv, out_dir)
