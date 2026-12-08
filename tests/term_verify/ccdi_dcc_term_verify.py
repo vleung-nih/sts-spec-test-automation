@@ -7,6 +7,9 @@ Subclass of :class:`~sts_test_framework.term_verify_pipeline.TermVerifyPipeline`
 
 - **extract** — Inline enums plus optional ``http(s)`` URLs pointing at remote
   PropDefinitions YAML (CBIIT); values are merged into the same enum list.
+  ``refs/heads/main`` (and ``/main/``) URLs on ``CBIIT/ccdi-dcc-model`` are
+  fetched at the STS latest version tag (e.g. ``2.2.0``) so extract matches
+  the ingested model, not live GitHub main. The vendored YAML is not rewritten.
 - **discover** — ``GET /models`` may return handle ``CCDI-DCC`` or ``CCDI_DCC``;
   the actual handle is discovered at runtime.
 - **verify** — URL value = ``(term_value or '') or (enum_value or '')`` per legacy
@@ -159,6 +162,26 @@ def _is_enum_url(s: str) -> bool:
     return t.startswith("http://") or t.startswith("https://")
 
 
+# Official DCC MDF Enum lines use GitHub main even on tagged releases.
+_CCDI_DCC_MAIN_RAW = re.compile(
+    r"(https?://raw\.githubusercontent\.com/CBIIT/ccdi-dcc-model/)"
+    r"(?:refs/heads/)?main(/)",
+    re.IGNORECASE,
+)
+_PROPS_VERSION_IN_FILENAME = re.compile(r"(\d+\.\d+\.\d+)")
+
+
+def pin_ccdi_dcc_enum_url(url: str, git_ref: str | None) -> str:
+    """Rewrite ccdi-dcc-model raw ``main`` URLs to ``git_ref`` (STS version tag)."""
+    if not git_ref or not str(git_ref).strip():
+        return url
+    return _CCDI_DCC_MAIN_RAW.sub(
+        rf"\g<1>{str(git_ref).strip()}\g<2>",
+        url,
+        count=1,
+    )
+
+
 def _parse_remote_prop_definitions_yaml(body: str) -> list[str]:
     values: list[str] = []
     lines = body.splitlines()
@@ -184,32 +207,64 @@ def _parse_remote_prop_definitions_yaml(body: str) -> list[str]:
     return [v for v in values if v not in seen and not seen.add(v)]  # type: ignore[func-returns-value]
 
 
-def _fetch_enum_values_from_url(url: str, cache: dict[str, list[str]]) -> list[str]:
-    if url in cache:
-        return cache[url]
+def _fetch_enum_values_from_url(
+    url: str,
+    cache: dict[str, list[str]],
+    git_ref: str | None = None,
+) -> tuple[list[str], bool]:
+    """Fetch one remote Enum YAML. Returns (values, was_pinned_from_main)."""
+    fetch_url = pin_ccdi_dcc_enum_url(url, git_ref)
+    pinned = fetch_url != url
+    if fetch_url in cache:
+        return cache[fetch_url], pinned
     try:
-        req = urllib.request.Request(url, headers={"Accept": "application/x-yaml, text/plain"})
+        req = urllib.request.Request(
+            fetch_url, headers={"Accept": "application/x-yaml, text/plain"}
+        )
         with urllib.request.urlopen(req, timeout=30) as resp:
             body = resp.read().decode("utf-8")
     except (urllib.error.URLError, urllib.error.HTTPError, OSError) as e:
-        print(f"Warning: could not fetch enum URL {url!r}: {e}")
-        cache[url] = []
-        return []
+        print(f"Warning: could not fetch enum URL {fetch_url!r}: {e}")
+        cache[fetch_url] = []
+        return [], pinned
     values = _parse_remote_prop_definitions_yaml(body)
     if not values:
-        print(f"Warning: no enum values parsed from {url!r}")
-    cache[url] = values
-    return values
+        print(f"Warning: no enum values parsed from {fetch_url!r}")
+    cache[fetch_url] = values
+    return values, pinned
 
 
 class CCDIDCCTermVerify(TermVerifyPipeline):
     model_handle = "CCDI-DCC"
     csv_prefix = "ccdi_dcc"
-    default_yaml_filename = "ccdi-dcc-model-props-5.yml"
+    default_yaml_filename = "ccdi-dcc-model-props-2.2.0.yml"
     report_subdir = "CCDI-DCC"
+
+    _enum_git_ref: str | None = None
+
+    def __init__(self) -> None:
+        self._enum_git_ref = None
+
+    def before_extract(self, client: APIClient) -> None:
+        handle, ver = self._resolve_model_and_version(client)
+        self._enum_git_ref = ver.strip() if ver else None
+        if not self._enum_git_ref:
+            match = _PROPS_VERSION_IN_FILENAME.search(self.default_yaml_filename)
+            self._enum_git_ref = match.group(1) if match else None
+        if self._enum_git_ref:
+            print(
+                f"Extract: pinning CBIIT/ccdi-dcc-model Enum URLs "
+                f"main → {self._enum_git_ref} (STS {handle})"
+            )
+        else:
+            print(
+                "Extract: warning: no STS version; fetching Enum URLs as written "
+                "(likely GitHub main)"
+            )
 
     def parse_yaml(self, path: Path) -> list[tuple[str, str, list[str]]]:
         cache: dict[str, list[str]] = {}
+        pinned_urls: set[str] = set()
         with open(path, "r", encoding="utf-8") as f:
             lines = f.readlines()
 
@@ -243,7 +298,16 @@ class CCDIDCCTermVerify(TermVerifyPipeline):
                                 val = _clean_enum_value(item_match.group(1))
                                 if val:
                                     if _is_enum_url(val):
-                                        enum_values.extend(_fetch_enum_values_from_url(val, cache))
+                                        remote, pinned = _fetch_enum_values_from_url(
+                                            val, cache, self._enum_git_ref
+                                        )
+                                        if pinned:
+                                            pinned_urls.add(
+                                                pin_ccdi_dcc_enum_url(
+                                                    val, self._enum_git_ref
+                                                )
+                                            )
+                                        enum_values.extend(remote)
                                     else:
                                         enum_values.append(val)
                                 i += 1
@@ -263,6 +327,11 @@ class CCDIDCCTermVerify(TermVerifyPipeline):
             else:
                 i += 1
 
+        if pinned_urls:
+            print(
+                f"Extract: fetched {len(pinned_urls)} remote Enum YAML(s) "
+                f"at {self._enum_git_ref} instead of main"
+            )
         return result
 
     def _resolve_model_and_version(self, client: APIClient) -> tuple[str, str]:
