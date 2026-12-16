@@ -14,6 +14,7 @@ cd "$REPO_ROOT"
 _SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=parser_agent_hook.sh
 source "$_SCRIPT_DIR/parser_agent_hook.sh"
+load_repo_dotenv "$REPO_ROOT"
 parser_agent_print_preamble "run_full_suite.sh" "after all suite stages"
 
 mkdir -p logs

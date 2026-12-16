@@ -16,6 +16,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 _SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=parser_agent_hook.sh
 source "$_SCRIPT_DIR/parser_agent_hook.sh"
+load_repo_dotenv "$REPO_ROOT"
 export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
 
 parser_agent_print_preamble "run_all_term_verify.sh" "after term-verify scripts"
