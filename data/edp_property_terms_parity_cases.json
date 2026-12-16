@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "model_handle": "TEST",
+      "model_version": "latest",
+      "node_handle": "diagnosis",
+      "prop_handle": "disease",
+      "origin_name": "CRDC",
+      "origin_id": "CRDC0003",
+      "origin_version": "3.2",
+      "description": "TEST diagnosis.disease consumes CRDC0003/3.2 (ICD-O). Unique PV value set on property /terms must match /edp."
+    },
+    {
+      "model_handle": "CTDC",
+      "model_version": "4.10.0",
+      "node_handle": "diagnosis",
+      "prop_handle": "ctep_disease_term",
+      "origin_name": "CRDC",
+      "origin_id": "CRDC0010",
+      "origin_version": "2",
+      "description": "CTDC 4.10.0 diagnosis.ctep_disease_term consumes CRDC0010/2. Unique PV value set on property /terms must match /edp."
+    }
+  ]
+}

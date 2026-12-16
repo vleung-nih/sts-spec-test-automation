@@ -298,6 +298,17 @@ python scripts/generate_edp_pv_snapshot.py --origin-id CRDC0008 --origin-version
 - **Origins:** `data/edp_edps_unique_cases.json` → ``origins`` (``caDSR`` and ``CRDC``).
 - **Run command:** `pytest tests/test_manual/test_edp_edps_no_duplicates.py -m edp_edps_unique -v`
 
+#### EDP consume: property `/terms` vs `/edp` (`edp_property_terms_parity`)
+
+TEST-500-01 steps 2–4 only. After a model property consumes an EDP, the unique PV `value` set on property `/terms` must equal `/edp/{origin}/{id}/{ver}/terms`. Does **not** call Data Hub `model-pvs` (that route can prefer a caDSR `Term:` list). Does **not** assert `/edps/.../properties` listing.
+
+- **Test file:** `tests/test_manual/test_edp_property_terms_parity.py`
+- **Marker:** `edp_property_terms_parity`
+- **What it checks:** paginated `GET /model/{m}/version/{v}/node/{n}/property/{p}/terms` vs paginated `GET /edp/.../terms`; unique `Term.value` sets equal (ICD-O may repeat display labels). `model_version` `latest` uses `GET /model/{handle}/latest-version` (TEST is a hyphenated prerelease).
+- **Case file:** `data/edp_property_terms_parity_cases.json` — TEST `diagnosis.disease` → CRDC0003/3.2; CTDC 4.10.0 `diagnosis.ctep_disease_term` → CRDC0010/2.
+- **404 hint:** a 404 on `/terms` with a positive `/terms/count` is often the STS 8h cache, not a missing consume.
+- **Run command:** `pytest tests/test_manual/test_edp_property_terms_parity.py -m edp_property_terms_parity -v`
+
 ### 3.7.3 Oversized skip/limit bounds (reference)
 
 - **Test file:** `tests/test_manual/test_skip_limit_upper_bound.py`
