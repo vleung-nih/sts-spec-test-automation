@@ -77,7 +77,9 @@ class APIClient:
         if self._auth is not None:
             user, password = self._auth
             token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
-            request.add_header("Authorization", f"Basic {token}")
+            # Unredirected so urllib does not forward Basic auth to another host
+            # or HTTP if the first URL redirects (add_header would).
+            request.add_unredirected_header("Authorization", f"Basic {token}")
 
         start = time.perf_counter()
         try:

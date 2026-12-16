@@ -61,6 +61,8 @@ def test_get_sends_basic_authorization_header():
     assert res.status_code == 200
     expected = "Basic " + base64.b64encode(b"test-user:test-pass").decode("ascii")
     assert captured["req"].get_header("Authorization") == expected
+    assert captured["req"].unredirected_hdrs.get("Authorization") == expected
+    assert "Authorization" not in captured["req"].headers
 
 
 def test_get_omits_authorization_when_auth_unset():
