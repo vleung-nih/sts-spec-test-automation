@@ -6,7 +6,10 @@ import os
 import time
 from collections.abc import Callable
 
+import pytest
+
 from sts_test_framework.client import APIClient, APIResponse
+from sts_test_framework.config import cadsr_base_url, cadsr_basic_auth
 
 MAJOR_MODELS = ["C3DC", "CCDI", "CCDI-DCC", "ICDC", "CTDC", "CDS", "PSDC"]
 
@@ -51,3 +54,16 @@ def get_cadsr_data_element_with_retry(
         time.sleep(delay_sec)
     assert last is not None
     return last
+
+
+@pytest.fixture(scope="session")
+def cadsr_api_client():
+    """HTTP client against ``CADSR_BASE_URL`` (``/DataElement/...``) with Basic auth.
+
+    Fails (does not skip) when ``CADSR_USERNAME`` and ``CADSR_PASSWORD`` are not
+    both set, so a full manual run cannot go green with these cases unrun.
+    """
+    auth = cadsr_basic_auth()
+    if auth is None:
+        pytest.fail("set CADSR_USERNAME and CADSR_PASSWORD")
+    return APIClient(cadsr_base_url(), auth=auth)

@@ -130,6 +130,8 @@ Workflow YAML names and triggers are in [§6](#6-pipeline-workflows-public-bento
    - `GET /model/{model}/version/{ver}/node/{node}/property/{prop}/terms` returns the same PV **values** as `/edp/{origin}/{id}/{ver}/terms`.
    - `GET /edps/{origin}/{id}/{ver}/properties` lists this property.
 
+The manual pytest `edp_property_terms_parity` (`tests/test_manual/test_edp_property_terms_parity.py`) automates the first bullet (TEST-500-01 steps 2–4: unique PV `value` set). It does not call Data Hub `model-pvs`.
+
 If property `/terms` is empty or a short inline list while `/edp/.../terms` is large, ingest did not consume the EDP (wrong MDF shape, or the EDP was not in the graph yet).
 
 ### What you have after both

@@ -36,8 +36,10 @@ if omitted or empty, the test treats the case as ``multi_concept_pv`` (backward 
 
     pytest tests/test_manual/test_cadsr_multi_concept_cdes.py -m cadsr_multi_concept_pv -v
 
-**Environment:** ``STS_BASE_URL``, ``CADSR_BASE_URL``, ``STS_SSL_VERIFY`` (same as other caDSR
-manual tests; see ``test_cadsr_alternatevalues_draftnew_cdes.py``).
+**Environment:** ``STS_BASE_URL``, ``CADSR_BASE_URL``, ``CADSR_USERNAME``, ``CADSR_PASSWORD``,
+``STS_SSL_VERIFY`` (same as other caDSR manual tests; see
+``test_cadsr_alternatevalues_draftnew_cdes.py``). Values may come from the process
+environment or repo-root ``.env``. Tests fail if username/password are unset.
 """
 from __future__ import annotations
 
@@ -52,7 +54,7 @@ import yaml
 
 from sts_test_framework.client import APIClient, full_url
 from tests.test_manual.conftest import get_cadsr_data_element_with_retry
-from sts_test_framework.config import cadsr_base_url, project_root
+from sts_test_framework.config import project_root
 
 logger = logging.getLogger(__name__)
 
@@ -259,12 +261,6 @@ def _assert_no_row_with_value(
     assert not matches, (
         f"{endpoint_label}: expected no row with value={forbidden!r}, found {len(matches)}"
     )
-
-
-@pytest.fixture(scope="session")
-def cadsr_api_client():
-    """HTTP client against ``CADSR_BASE_URL`` (``/DataElement/...``)."""
-    return APIClient(cadsr_base_url())
 
 
 def _case_id(case: dict[str, Any]) -> str:

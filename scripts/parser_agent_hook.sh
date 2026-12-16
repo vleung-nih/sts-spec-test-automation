@@ -4,6 +4,47 @@
 #   _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #   # shellcheck source=parser_agent_hook.sh
 #   source "$_SCRIPT_DIR/parser_agent_hook.sh"
+#   load_repo_dotenv "$REPO_ROOT"
+
+# Fill os-style KEY=VALUE from $1/.env without overriding keys already set.
+load_repo_dotenv() {
+  local root=$1
+  local env_file="${root}/.env"
+  [ -f "$env_file" ] || return 0
+  local line key value
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      '' | \#*) continue ;;
+    esac
+    # trim leading space
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      '' | \#*) continue ;;
+      export\ *) line="${line#export }" ;;
+    esac
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    [ -n "$key" ] || continue
+    if [ -n "${!key+x}" ]; then
+      continue
+    fi
+    value="${value%"${value##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    case "$value" in
+      \"*\") value="${value#\"}"; value="${value%\"}" ;;
+      \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    esac
+    export "$key=$value"
+  done < "$env_file"
+}
 
 parser_agent_env_ok() {
   [ -n "${AWS_ACCESS_KEY_ID:-}" ] \

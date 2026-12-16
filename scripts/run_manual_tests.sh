@@ -17,6 +17,7 @@ source "$_SCRIPT_DIR/parser_agent_hook.sh"
 
 REPO_ROOT="$(cd "$_SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
+load_repo_dotenv "$REPO_ROOT"
 
 parser_agent_print_preamble "run_manual_tests.sh" "after pytest"
 

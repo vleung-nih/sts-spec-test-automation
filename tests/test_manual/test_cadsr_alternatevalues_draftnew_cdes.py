@@ -88,6 +88,9 @@ ENVIRONMENT (all caDSR families)
 - ``STS_BASE_URL`` — v2 STS root (default QA).
 - ``CADSR_BASE_URL`` — caDSR API root (default ``https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api``).
    Paths used: ``/DataElement/{cde_id}``.
+- ``CADSR_USERNAME`` / ``CADSR_PASSWORD`` — required HTTP Basic for caDSR (process env or
+  repo-root ``.env``). If either is unset, these tests fail (see ``cadsr_api_client`` in
+  ``tests/test_manual/conftest.py``).
 - ``CADSR_ALTERNATE_DESIGNATION_TYPES`` — (**``cadsr_alt_pvs`` only**) optional comma-separated
   ``Designations[].type`` filter before subtracting official PV values; unset or ``*`` = include
   **all** designation types (default).
@@ -113,7 +116,7 @@ import pytest
 
 from sts_test_framework.client import APIClient, full_url
 from tests.test_manual.conftest import get_cadsr_data_element_with_retry
-from sts_test_framework.config import cadsr_base_url, project_root
+from sts_test_framework.config import project_root
 
 logger = logging.getLogger(__name__)
 
@@ -595,12 +598,6 @@ def _assert_alternate_designations_absent_as_pv_values(
         f"{endpoint_label}: caDSR designation name(s) (non-official PV strings) must not appear "
         f"as permissibleValues.value: {sorted(bad_v)!r}"
     )
-
-
-@pytest.fixture(scope="session")
-def cadsr_api_client():
-    """HTTP client against ``CADSR_BASE_URL`` (``/DataElement/...``)."""
-    return APIClient(cadsr_base_url())
 
 
 def _case_id(case: dict[str, Any]) -> str:

@@ -3,14 +3,21 @@ Session-scoped pytest fixtures: loaded OpenAPI spec, HTTP client, discovery dict
 """
 import pytest
 
-from sts_test_framework.config import bundled_spec_path, cadsr_base_url, sts_base_url
+from sts_test_framework.config import (
+    bundled_spec_path,
+    cadsr_base_url,
+    cadsr_basic_auth,
+    sts_base_url,
+)
 
 
 def pytest_report_header(config):
-    """Add STS and caDSR base URLs to the pytest run header."""
+    """Add STS and caDSR base URLs to the pytest run header (never print the password)."""
+    auth_status = "configured" if cadsr_basic_auth() is not None else "not set"
     return (
         f"STS environment: {sts_base_url()}\n"
-        f"caDSR API: {cadsr_base_url()}"
+        f"caDSR API: {cadsr_base_url()}\n"
+        f"caDSR auth: {auth_status}"
     )
 
 

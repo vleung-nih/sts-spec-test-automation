@@ -43,6 +43,7 @@ markers = [
     "edp_cadsr_parity: caDSR EDP /edp/.../terms unique PV set must match each cde-pvs wrapper (manual; pytest -m edp_cadsr_parity)",
     "edp_custom_cde: Custom-origin EDP PV multiset must match expected or YAML enum (manual; pytest -m edp_custom_cde)",
     "edp_edps_unique: GET /edps/{origin} must list each EDP (origin_id, origin_version) once; no duplicate defining terms (manual; pytest -m edp_edps_unique)",
+    "edp_property_terms_parity: Model property /terms unique PV value set must match /edp/.../terms (TEST-500-01 steps 2–4; manual; pytest -m edp_property_terms_parity)",
     "skip_limit_bounds: Oversized skip/limit must return 422 not 500 (manual; pytest -m skip_limit_bounds)",
     "skip_limit_multi_error: Mixed invalid skip+limit must return 422 with a detail entry for each bad param, exactly once (no dropped or duplicated errors) (manual; pytest -m skip_limit_multi_error)",
     "model_release_versions: Baseline release versions from GET /model/{handle}/versions must remain present (manual; pytest -m model_release_versions)",

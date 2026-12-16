@@ -196,7 +196,9 @@ These are **pytest** modules for behavior that is awkward as “one generated GE
 
 Skip unless you run or debug these manual modules (`CADSR_`* env vars in [§5.2](#52-configuration-environment-variables)).
 
-Manual caDSR `GET /DataElement/{publicId}` calls retry transient failures (connection errors, **429**, **5xx** including **504**) with a short delay; tune with `CADSR_GET_MAX_ATTEMPTS` (default **4**) and `CADSR_GET_RETRY_DELAY_SEC` (default **2.0**) — see [tests/test_manual/conftest.py](../tests/test_manual/conftest.py).
+caDSR `GET /DataElement/{publicId}` requires **HTTP Basic** (`CADSR_USERNAME` and `CADSR_PASSWORD`). Put them in repo-root `.env` (see [§5.2](#52-configuration-environment-variables)) or export them. The shared `cadsr_api_client` fixture **fails** (does not skip) if either is unset, so a full manual run cannot go green with those cases unrun. STS clients stay unauthenticated. Pytest prints `caDSR auth: configured` or `caDSR auth: not set` in the run header (never the password).
+
+Manual caDSR `GET /DataElement/{publicId}` calls retry transient failures (connection errors, **429**, **5xx** including **504**) with a short delay; tune with `CADSR_GET_MAX_ATTEMPTS` (default **4**) and `CADSR_GET_RETRY_DELAY_SEC` (default **2.0`) — see [tests/test_manual/conftest.py](../tests/test_manual/conftest.py).
 
 - **Multi-concept / URL-PV CDE checks**
   - **Test file:** `tests/test_manual/test_cadsr_multi_concept_cdes.py`
@@ -232,8 +234,9 @@ Manual caDSR `GET /DataElement/{publicId}` calls retry transient failures (conne
   - **Other notes:**
     - CDE version for **draft_new** cde-pvs URL is read from live caDSR; **released** cases use pinned `cde_version` from JSON.
     - Set `CADSR_BASE_URL` to use non-default caDSR host.
+    - Set `CADSR_USERNAME` and `CADSR_PASSWORD` (repo-root `.env` or export; see [§5.2](#52-configuration-environment-variables)).
     - `STS_SSL_VERIFY` applies to both STS and caDSR `APIClient` calls.
-    - **`cadsr_alt_pvs`:** runs with no extra env by default; set `CADSR_ALTERNATE_DESIGNATION_TYPES` only if you want to limit which `Designations[].type` values are considered before subtracting official PV strings.
+    - **`cadsr_alt_pvs`:** needs `CADSR_USERNAME` / `CADSR_PASSWORD` like the other caDSR families; set `CADSR_ALTERNATE_DESIGNATION_TYPES` only if you want to limit which `Designations[].type` values are considered before subtracting official PV strings.
 - **Legacy CDE-PVS vs v2**
   - **Comparison:** Legacy `GET {origin}/cde-pvs/{id}/{version}?format=json` vs v2 `GET .../terms/cde-pvs/{id}/{version}/pvs`
   - **Origin derivation:** `origin` comes from `STS_BASE_URL` with trailing `/v2` removed via `sts_test_framework.config.sts_legacy_origin()`.
@@ -297,6 +300,17 @@ python scripts/generate_edp_pv_snapshot.py --origin-id CRDC0008 --origin-version
 - **Refresh baseline (after intentional cleanup):** `STS_BASE_URL=... python scripts/export_cadsr_edps_drift_baseline.py -o data/baselines/cadsr_edps_508_duplicate_baseline_2026-10-21.json` — commit only when lowering the ceiling deliberately, not on every green run.
 - **Origins:** `data/edp_edps_unique_cases.json` → ``origins`` (``caDSR`` and ``CRDC``).
 - **Run command:** `pytest tests/test_manual/test_edp_edps_no_duplicates.py -m edp_edps_unique -v`
+
+#### EDP consume: property `/terms` vs `/edp` (`edp_property_terms_parity`)
+
+TEST-500-01 steps 2–4 only. After a model property consumes an EDP, the unique PV `value` set on property `/terms` must equal `/edp/{origin}/{id}/{ver}/terms`. Does **not** call Data Hub `model-pvs` (that route can prefer a caDSR `Term:` list). Does **not** assert `/edps/.../properties` listing.
+
+- **Test file:** `tests/test_manual/test_edp_property_terms_parity.py`
+- **Marker:** `edp_property_terms_parity`
+- **What it checks:** paginated `GET /model/{m}/version/{v}/node/{n}/property/{p}/terms` vs paginated `GET /edp/.../terms`; unique `Term.value` sets equal (ICD-O may repeat display labels). `model_version` `latest` uses `GET /model/{handle}/latest-version` (TEST is a hyphenated prerelease).
+- **Case file:** `data/edp_property_terms_parity_cases.json` — TEST `diagnosis.disease` → CRDC0003/3.2; CTDC 4.10.0 `diagnosis.ctep_disease_term` → CRDC0010/2.
+- **404 hint:** a 404 on `/terms` with a positive `/terms/count` is often the STS 8h cache, not a missing consume.
+- **Run command:** `pytest tests/test_manual/test_edp_property_terms_parity.py -m edp_property_terms_parity -v`
 
 ### 3.7.3 Oversized skip/limit bounds (reference)
 
@@ -628,9 +642,21 @@ Implementation details: [§4.3](#43-web-test-runner-ui-how-it-is-built).
 
 ### 5.2 Configuration: environment variables
 
-The framework does **not** read a repo config file and does **not** auto-load `.env`. It reads **environment variables** (e.g. `os.getenv("STS_BASE_URL")`). Control the base URL, SSL behavior, and report directory by **setting those variables** before pytest or the CLI, or pass `--base-url` to the CLI only.
+The framework reads **environment variables** (e.g. `os.getenv("STS_BASE_URL")`). If a gitignored **`.env`** file is present at the **repo root** (`sts-test-framework-agent/.env`), pytest, the CLI, and the suite scripts load `KEY=VALUE` from it. Copy [`.env.example`](../.env.example) to `.env` and fill in caDSR and (optional) AWS keys. **Already-set** variables (shell `export`, CI) are **not** overwritten. Do not commit `.env`.
+
+Control the base URL, SSL behavior, and report directory by setting those variables before pytest or the CLI, putting them in `.env`, or pass `--base-url` to the CLI only.
 
 **How do I set the variables?**
+
+**0) Repo-root `.env` (caDSR and AWS secrets)**  
+From the project root:
+
+```bash
+cp .env.example .env
+# edit .env — CADSR_USERNAME, CADSR_PASSWORD, optional AWS_*
+```
+
+Pytest and `bash scripts/run_manual_tests.sh` (and the other suite scripts) load that file automatically.
 
 **1) Command line (one-off run)**  
 Prefix the variable for a single command (pytest or CLI):
@@ -675,6 +701,8 @@ Implementation detail: base URL resolution lives in [sts_test_framework.config.s
 | `STS_DEDUP_LIMIT`           | Total discovered cases for `test_model_pvs_no_duplicates.py`; split across `MAJOR_MODELS` (fair: `limit // n` plus remainder to first models). Default **140** with **7** models → **20** properties per model. | `140`                                            |
 | `STS_PARALLEL_WORKERS`      | Max models to run concurrently in `scripts/run_autogenerated_tests.py` (default `1` sequential; increase e.g. `2`, `8` for parallel)                                                                            | `1`                                              |
 | `CADSR_BASE_URL`            | Root URL for the caDSR REST API (manual modules; paths like `/DataElement/{publicId}`). See [§3.7.1](#371-cadsr-and-legacy-cde-pvs-reference).                                                                  | `https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api` |
+| `CADSR_USERNAME`            | HTTP Basic username for caDSR `GET /DataElement/{publicId}`. Both this and `CADSR_PASSWORD` are required; the `cadsr_api_client` fixture fails if either is unset. See [§3.7.1](#371-cadsr-and-legacy-cde-pvs-reference). | (unset = fail caDSR live tests)                  |
+| `CADSR_PASSWORD`            | HTTP Basic password for caDSR. Do not commit.                                                                                                 | (unset = fail caDSR live tests)                  |
 | `CADSR_ALTERNATE_DESIGNATION_TYPES` | **`cadsr_alt_pvs` only:** optional comma-separated `Designations[].type` filter before subtracting official PV values; unset or `*` = all types. See [§3.7.1](#371-cadsr-and-legacy-cde-pvs-reference). | (unset = all designation types)                  |
 | `CADSR_GET_MAX_ATTEMPTS`    | Manual caDSR DataElement GET: max attempts (including the first try) before failing on retryable errors. See [§3.7.1](#371-cadsr-and-legacy-cde-pvs-reference).                                                 | `4`                                              |
 | `CADSR_GET_RETRY_DELAY_SEC` | Seconds to wait between retryable caDSR DataElement GET attempts. See [§3.7.1](#371-cadsr-and-legacy-cde-pvs-reference).                                                                                        | `2.0`                                            |
