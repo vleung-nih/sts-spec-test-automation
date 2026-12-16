@@ -185,7 +185,9 @@ def _fetch_all_term_values(
     """
     Paginate GET path with skip/limit until a short page or empty list.
 
-    Collects Term.value strings. HTTP 404 fails with the cache/consume hint.
+    Collects Term.value strings. A first-page HTTP 404 fails with the
+    cache/consume hint. A 404 after a full page (list size is a multiple of
+    the page size) is STS skip-past-end and ends pagination.
     """
     url = full_url(api_client, path)
     values: list[str] = []
@@ -200,6 +202,12 @@ def _fetch_all_term_values(
             f"  STS {label} HTTP: {res.status_code} in {res.duration:.3f}s (skip={skip})"
         )
         if res.status_code == 404:
+            if skip > 0:
+                print(
+                    f"  {label}: 404 after full page at skip={skip}; "
+                    "treating as end of list"
+                )
+                break
             pytest.fail(
                 f"STS {label} GET {page_url} expected 200, got 404. "
                 f"{_NOT_CONSUMED_OR_CACHE_HINT}"
