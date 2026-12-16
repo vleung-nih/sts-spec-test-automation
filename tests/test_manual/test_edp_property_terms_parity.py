@@ -40,19 +40,12 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
 from sts_test_framework.client import APIClient, full_url
 from sts_test_framework.config import project_root
-from sts_test_framework.edp_terms import (
-    compare_unique_value_sets,
-    edp_terms_path,
-    format_unique_set_mismatch,
-    latest_version_path,
-    property_terms_path,
-    pv_values_from_term_list,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +81,72 @@ def _case_id(case: dict[str, Any]) -> str:
     )
 
 
+def _property_terms_path(
+    model_handle: str,
+    model_version: str,
+    node_handle: str,
+    prop_handle: str,
+) -> str:
+    """Relative v2 path: /model/{m}/version/{v}/node/{n}/property/{p}/terms."""
+    return (
+        f"/model/{quote(model_handle, safe='')}/version/{quote(model_version, safe='')}"
+        f"/node/{quote(node_handle, safe='')}/property/{quote(prop_handle, safe='')}/terms"
+    )
+
+
+def _edp_terms_path(origin_name: str, origin_id: str, origin_version: str) -> str:
+    """Relative v2 path: /edp/{origin}/{id}/{version}/terms."""
+    return (
+        f"/edp/{quote(origin_name, safe='')}/{quote(origin_id, safe='')}/"
+        f"{quote(origin_version, safe='')}/terms"
+    )
+
+
+def _latest_version_path(model_handle: str) -> str:
+    """Relative v2 path: /model/{handle}/latest-version."""
+    return f"/model/{quote(model_handle, safe='')}/latest-version"
+
+
+def _pv_values_from_edp_terms(body: object) -> list[str]:
+    """Pull human-readable PV labels from Term[] (each item's ``value`` field only)."""
+    if not isinstance(body, list):
+        return []
+    out: list[str] = []
+    for item in body:
+        if isinstance(item, dict):
+            val = item.get("value")
+            if val is not None:
+                out.append(str(val))
+    return out
+
+
+def _unique_set_mismatch_message(
+    left_label: str,
+    left_values: list[str],
+    right_label: str,
+    right_values: list[str],
+    *,
+    sample: int = 20,
+) -> str:
+    """Counts plus a small only-left / only-right sample of unique PV labels."""
+    left = set(left_values)
+    right = set(right_values)
+    only_left = sorted(left - right)
+    only_right = sorted(right - left)
+    left_extra = only_left[:sample]
+    right_extra = only_right[:sample]
+    left_more = f" (showing {sample} of {len(only_left)})" if len(only_left) > sample else ""
+    right_more = (
+        f" (showing {sample} of {len(only_right)})" if len(only_right) > sample else ""
+    )
+    return (
+        f"unique PV value set mismatch: {left_label} vs {right_label}\n"
+        f"  {left_label} unique count={len(left)}  {right_label} unique count={len(right)}\n"
+        f"  {left_label}-only{left_more}: {left_extra!r}\n"
+        f"  {right_label}-only{right_more}: {right_extra!r}"
+    )
+
+
 def _resolve_model_version(
     api_client: APIClient,
     model_handle: str,
@@ -96,7 +155,7 @@ def _resolve_model_version(
     """Return the pinned version, or GET /model/{handle}/latest-version when ``latest``."""
     if model_version != "latest":
         return model_version
-    path = latest_version_path(model_handle)
+    path = _latest_version_path(model_handle)
     url = full_url(api_client, path)
     print(f"  STS latest-version GET: {url}")
     res = api_client.get(path)
@@ -154,7 +213,7 @@ def _fetch_all_term_values(
         )
         if not body:
             break
-        page_values = pv_values_from_term_list(body)
+        page_values = _pv_values_from_edp_terms(body)
         values.extend(page_values)
         if len(body) < _TERMS_PAGE_SIZE:
             break
@@ -203,7 +262,7 @@ def test_property_terms_unique_values_match_edp(
     )
 
     # --- Step 2: property /terms (has_value_set / Enum consume) ---
-    prop_path = property_terms_path(
+    prop_path = _property_terms_path(
         model_handle, model_version, node_handle, prop_handle
     )
     prop_values = _fetch_all_term_values(
@@ -214,20 +273,23 @@ def test_property_terms_unique_values_match_edp(
     )
 
     # --- Step 3: EDP catalog /edp/.../terms ---
-    edp_path = edp_terms_path(origin_name, origin_id, origin_version)
+    edp_path = _edp_terms_path(origin_name, origin_id, origin_version)
     edp_values = _fetch_all_term_values(api_client, edp_path, label="/edp")
     assert edp_values, (
         f"STS /edp {full_url(api_client, edp_path)}: expected non-empty Term[]"
     )
 
     # --- Step 4: unique PV value sets must match ---
-    cmp = compare_unique_value_sets(prop_values, edp_values)
+    prop_set = set(prop_values)
+    edp_set = set(edp_values)
     print(
-        f"  unique sets: property /terms={len(cmp.left)}  /edp={len(cmp.right)}"
+        f"  unique sets: property /terms={len(prop_set)}  /edp={len(edp_set)}"
     )
-    if not cmp.equal:
+    if prop_set != edp_set:
         pytest.fail(
-            format_unique_set_mismatch("property /terms", "/edp", cmp, sample=20)
+            _unique_set_mismatch_message(
+                "property /terms", prop_values, "/edp", edp_values, sample=20
+            )
             + f"\n  case={case_label}"
         )
     print("  consume: property /terms unique values == /edp unique values OK")
@@ -237,5 +299,5 @@ def test_property_terms_unique_values_match_edp(
         case_label,
         len(prop_values),
         len(edp_values),
-        len(cmp.left),
+        len(prop_set),
     )
