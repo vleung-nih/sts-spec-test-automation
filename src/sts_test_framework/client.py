@@ -2,7 +2,11 @@
 Minimal HTTP GET client for STS (stdlib ``urllib``): timing, JSON parse, SSL toggle.
 
 ``APIResponse`` wraps status, raw body, parsed JSON, and request duration for reporting.
+Optional HTTP Basic auth is for caDSR only; STS clients leave ``auth`` unset.
 """
+from __future__ import annotations
+
+import base64
 import json
 import os
 import time
@@ -39,20 +43,29 @@ class APIResponse:
 
 
 class APIClient:
-    """Stateful GET client: ``base_url`` + optional SSL verification and timeout."""
+    """Stateful GET client: ``base_url`` + optional SSL verification, timeout, and Basic auth."""
 
-    def __init__(self, base_url: str, timeout: int = 60, ssl_verify: bool | None = None):
+    def __init__(
+        self,
+        base_url: str,
+        timeout: int = 60,
+        ssl_verify: bool | None = None,
+        auth: tuple[str, str] | None = None,
+    ):
         """
         Args:
             base_url: e.g. ``https://sts.cancer.gov/v2`` (no trailing slash stored).
             timeout: Socket timeout per request.
             ssl_verify: If None, read ``STS_SSL_VERIFY=false`` to disable cert check.
+            auth: Optional ``(username, password)`` for HTTP Basic. Used by the caDSR
+                fixture; leave unset for STS.
         """
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         if ssl_verify is None:
             ssl_verify = os.getenv("STS_SSL_VERIFY", "true").lower() != "false"
         self._ssl_verify = ssl_verify
+        self._auth = auth
 
     def _make_request(self, method: str, path: str, params: dict | None = None) -> APIResponse:
         """Build URL, perform request, return ``APIResponse`` (handles HTTP errors as responses)."""
@@ -61,6 +74,10 @@ class APIClient:
         request = Request(url)
         request.add_header("Accept", "application/json")
         request.add_header("User-Agent", "STS-Test-Framework-Agent/1.0")
+        if self._auth is not None:
+            user, password = self._auth
+            token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
+            request.add_header("Authorization", f"Basic {token}")
 
         start = time.perf_counter()
         try:
