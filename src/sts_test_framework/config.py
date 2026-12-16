@@ -56,21 +56,6 @@ def sts_base_url() -> str:
     return os.getenv("STS_BASE_URL", DEFAULT_STS_BASE_URL)
 
 
-def sts_legacy_origin() -> str:
-    """
-    Origin URL for legacy (non-v2) STS routes such as ``/cde-pvs/{id}/{version}``.
-
-    Derived from :func:`sts_base_url` by stripping a trailing ``/v2`` (after ``rstrip('/')``).
-    Same host as v2; Data Hub historically called ``{origin}/cde-pvs/...?format=json``.
-    If ``STS_BASE_URL`` does not end with ``/v2``, returns the URL unchanged (caller must
-    ensure legacy paths exist on that host).
-    """
-    base = sts_base_url().rstrip("/")
-    if base.endswith("/v2"):
-        return base[: -len("/v2")]
-    return base
-
-
 def sts_edp_origin_name() -> str:
     """
     Origin (authority) for EDP discovery via ``GET /edps/{originName}``.
