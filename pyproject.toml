@@ -3,7 +3,7 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sts-test-framework-agent"
+name = "sts-spec-test-automation"
 version = "0.1.0"
 description = "OpenAPI-driven end-to-end API test automation framework for STS v2 API"
 readme = "README.md"
