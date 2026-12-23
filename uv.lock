@@ -1350,7 +1350,7 @@ wheels = [
 ]
 
 [[package]]
-name = "sts-test-framework-agent"
+name = "sts-spec-test-automation"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

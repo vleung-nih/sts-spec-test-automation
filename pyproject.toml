@@ -3,7 +3,7 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sts-test-framework-agent"
+name = "sts-spec-test-automation"
 version = "0.1.0"
 description = "OpenAPI-driven end-to-end API test automation framework for STS v2 API"
 readme = "README.md"
@@ -35,7 +35,6 @@ pythonpath = ["src"]
 addopts = "-v -s"
 markers = [
     "nullcde: Null CDE / useNullCDE checks across models (manual STS; pytest -m nullcde)",
-    "cde_pvs_legacy: Legacy /cde-pvs vs v2 /terms/cde-pvs/.../pvs — distinct (value, ncit) pairs (manual STS; pytest -m cde_pvs_legacy)",
     "cadsr_alt_pvs: caDSR non-official Designation names must not be STS permissibleValues.value (manual; pytest -m cadsr_alt_pvs)",
     "cadsr_draft_new: DRAFT NEW: longName vs CDEFullName + PV⊆cde-pvs ncit rows; optional model-pvs PV subset (manual; pytest -m cadsr_draft_new)",
     "cadsr_released_cde_pvs: RELEASED CDE caDSR PermissibleValues must match STS cde-pvs (manual; pytest -m cadsr_released_cde_pvs)",
