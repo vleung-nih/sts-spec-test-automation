@@ -107,5 +107,6 @@ pytest tests/ -v
 | Optional AI failure summaries (parser agent)                           | [ONBOARDING §7.4](ONBOARDING.md#74-optional-ai-failure-summaries-parser-agent)                                                                                                                                                                                                   |
 | Term-by-value per commons                                              | [ONBOARDING §3.8](ONBOARDING.md#38-term-by-value-yaml--sts)                                                                                                                                                                                                                      |
 | caDSR vs STS manual tests (Designations, DRAFT NEW, multi-Concept PVs) | [ONBOARDING §5.2](ONBOARDING.md#52-configuration-environment-variables) — `pytest tests/test_manual/test_cadsr_alternatevalues_draftnew_cdes.py -m cadsr_alt_pvs` or `-m cadsr_draft_new`; `pytest tests/test_manual/test_cadsr_multi_concept_cdes.py -m cadsr_multi_concept_pv` |
+| Official PV names in other synonyms (DATATEAM-872) | [ONBOARDING §3.7.1](ONBOARDING.md#371-cadsr-reference) — `pytest tests/test_manual/test_cadsr_synonym_bleed.py -m cadsr_synonym_bleed` (STS-only; 7572817 fails until 872 is fixed) |
 
 

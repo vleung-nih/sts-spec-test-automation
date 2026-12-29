@@ -237,6 +237,11 @@ Manual caDSR `GET /DataElement/{publicId}` calls retry transient failures (conne
     - Set `CADSR_USERNAME` and `CADSR_PASSWORD` (repo-root `.env` or export; see [§5.2](#52-configuration-environment-variables)).
     - `STS_SSL_VERIFY` applies to both STS and caDSR `APIClient` calls.
     - **`cadsr_alt_pvs`:** needs `CADSR_USERNAME` / `CADSR_PASSWORD` like the other caDSR families; set `CADSR_ALTERNATE_DESIGNATION_TYPES` only if you want to limit which `Designations[].type` values are considered before subtracting official PV strings.
+- **Official PV names must not bleed into other PVs' synonyms (DATATEAM-872)**
+  - **Test file:** `tests/test_manual/test_cadsr_synonym_bleed.py`
+  - **Marker:** `cadsr_synonym_bleed`
+  - **STS-only** (no caDSR / EVS). Asserts that no official `permissibleValues[].value` appears in a **different** PV's `synonyms` (casefold). Cases: `data/cadsr_synonym_bleed_cases.json` (7572817 sex fails until DATATEAM-872 is fixed, then passes with no case change; 2192199 race is the passing control). Optional model-pvs when the case has `model` / `model_version` / `property`.
+  - **Run command:** `pytest tests/test_manual/test_cadsr_synonym_bleed.py -m cadsr_synonym_bleed -v`
 
 ### 3.7.2 EDP and custom CDE (reference)
 

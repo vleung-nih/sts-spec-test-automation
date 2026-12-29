@@ -36,6 +36,7 @@ addopts = "-v -s"
 markers = [
     "nullcde: Null CDE / useNullCDE checks across models (manual STS; pytest -m nullcde)",
     "cadsr_alt_pvs: caDSR non-official Designation names must not be STS permissibleValues.value (manual; pytest -m cadsr_alt_pvs)",
+    "cadsr_synonym_bleed: official PV names must not appear in another PV's synonyms (DATATEAM-872; STS-only; pytest -m cadsr_synonym_bleed)",
     "cadsr_draft_new: DRAFT NEW: longName vs CDEFullName + PV⊆cde-pvs ncit rows; optional model-pvs PV subset (manual; pytest -m cadsr_draft_new)",
     "cadsr_released_cde_pvs: RELEASED CDE caDSR PermissibleValues must match STS cde-pvs (manual; pytest -m cadsr_released_cde_pvs)",
     "cadsr_multi_concept_pv: caDSR special PVs (multi-Concept or URL + YAML enum); STS null ncit + empty synonyms; pytest -m cadsr_multi_concept_pv",
