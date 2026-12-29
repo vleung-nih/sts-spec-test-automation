@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "cde_id": "7572817",
+      "cde_version": "3",
+      "model": "CTDC",
+      "model_version": "5.0.0",
+      "property": "sex",
+      "description": "Person Sex at Birth: Male/Female synonym mix via shared NCIm hub (DATATEAM-872)"
+    },
+    {
+      "cde_id": "2192199",
+      "cde_version": "1",
+      "model": "CTDC",
+      "model_version": "5.0.0",
+      "property": "race",
+      "description": "Race Category Text: clean control (no official PV names on other PVs' synonyms)"
+    }
+  ]
+}
