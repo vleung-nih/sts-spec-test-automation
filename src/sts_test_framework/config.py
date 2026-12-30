@@ -95,7 +95,7 @@ def cadsr_basic_auth() -> tuple[str, str] | None:
 
 def bundled_spec_path() -> Path:
     """Path to the bundled OpenAPI spec at the project root (sibling of ``src/``)."""
-    return project_root() / "spec" / "v2-6-0.json"
+    return project_root() / "spec" / "v3-0-0.json"
 
 
 load_project_env()
