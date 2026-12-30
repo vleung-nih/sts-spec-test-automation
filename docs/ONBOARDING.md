@@ -32,7 +32,7 @@ Optional deep dives: [pagination, skip-OOB, reporting](#331-advanced-pagination-
 
 **STS** stands for **Simple Terminology Server**. It is a web API that exposes data models (e.g. for cancer research) in a consistent way. The data is stored in a graph database (Neo4j) and described as **nodes**, **properties**, **terms**, and **tags**. The API lets clients ask things like: “What models exist?”, “What nodes does this model have?”, “What are the allowed values (terms) for this property?”.
 
-The **v2 API** is the second version of this interface. It is **read-only**: all endpoints use the **GET** method. There is no login in the spec (no API keys or tokens for normal use). The API is documented in an **OpenAPI** specification file (`spec/v2-6-0.json`), which lists every URL path, its parameters, and the expected response shapes.
+The **v2 API** is the second version of this interface. It is **read-only**: all endpoints use the **GET** method. There is no login in the spec (no API keys or tokens for normal use). The API is documented in an **OpenAPI** specification file (`spec/v3-0-0.json`), which lists every URL path, its parameters, and the expected response shapes.
 
 **Why we test it:** Before releasing changes to STS, we need to confirm that every documented endpoint behaves as the spec says (right status codes, right response shape). This framework automates that checking.
 
@@ -42,7 +42,7 @@ The **v2 API** is the second version of this interface. It is **read-only**: all
 
 At a high level, the framework does four things:
 
-1. **Reads the API contract** – It loads the OpenAPI spec (`spec/v2-6-0.json`) so it knows every endpoint, its parameters, and expected responses.
+1. **Reads the API contract** – It loads the OpenAPI spec (`spec/v3-0-0.json`) so it knows every endpoint, its parameters, and expected responses.
 2. **Gets real data from the API** – It calls the live API once to “discover” real IDs and names (e.g. a model handle, a node handle, a tag). That discovery data is used to build valid requests for each endpoint.
 3. **Generates test cases** – For each endpoint in the spec, it creates at least one “positive” test (expects 200 OK) and, where the spec says so, one “negative” test (expects 404 or 422 for bad input).
 4. **Runs the tests and reports** – It sends HTTP requests for each generated case, checks status codes and basic response shape, and writes a **JSON** and **HTML** report with pass/fail and timing.
@@ -61,7 +61,7 @@ OpenAPI mechanics and discovery are in §3.1–§3.5; **runnable suites** and re
 
 ### 3.1 OpenAPI spec (the “spec”)
 
-The **OpenAPI** (formerly Swagger) specification is a standard way to describe a REST API. The file `spec/v2-6-0.json` contains:
+The **OpenAPI** (formerly Swagger) specification is a standard way to describe a REST API. The file `spec/v3-0-0.json` contains:
 
 - **Paths** – Each URL pattern (e.g. `/v2/models/`, `/v2/id/{id}`).
 - **Operations** – For each path, the HTTP method (here, only GET) and:
@@ -337,6 +337,13 @@ TEST-500-01 steps 2–4 only. After a model property consumes an EDP, the unique
 - **Regenerate baseline:** `python scripts/generate_model_release_versions_baseline.py` (uses `STS_BASE_URL`; default QA). Re-run when you intentionally ratchet the floor after new releases, or when targeting stage/prod.
 - **Run command:** `pytest tests/test_manual/test_model_release_versions_baseline.py -m model_release_versions -v`
 
+### 3.7.6 Models `full_name` and `include_counts` (DATATEAM-378)
+
+- **Test file:** `tests/test_manual/test_models_include_counts.py`
+- **Marker:** `models_include_counts`
+- **What it checks:** `GET /models/` default and `include_counts=false` are the same ModelInfo list (`full_name` string or null, no `counts`). `include_counts=true` keeps those fields and adds `counts.nodes` / `properties` / `relationships` (integers ≥ 0) on the same (handle, version) set. `include_counts=wat` is **422**. `GET /model/{handle}/latest-version` has no `full_name`. Does not compare to Neo4j or require a specific display name.
+- **Run command:** `pytest tests/test_manual/test_models_include_counts.py -m models_include_counts -v`
+
 ### 3.8 Term-by-value (YAML → STS)
 
 #### 3.8.1 What this is
@@ -479,7 +486,8 @@ sts-spec-test-automation/
 │   └── templates/
 │       └── index.html        # Test runner UI (single page + SSE client)
 ├── spec/
-│   ├── v2-6-0.json           # Bundled OpenAPI spec (default; STS v2 contract)
+│   ├── v3-0-0.json           # Bundled OpenAPI spec (default; STS v2 contract)
+│   ├── v2-6-0.json           # Earlier snapshot (reference only)
 │   ├── v2-5-0.json           # Earlier snapshot (reference only)
 │   ├── v2-4-0.json           # Earlier snapshot (reference only)
 │   └── v2.json               # Earlier snapshot (reference only)
@@ -814,7 +822,7 @@ The CLI loads the spec, runs discovery, generates cases, runs them, and **always
 python -m sts_test_framework.cli
 ```
 
-Defaults: spec = `spec/v2-6-0.json`, base URL = `STS_BASE_URL` or `https://sts-qa.cancer.gov/v2` (same default as `DEFAULT_STS_BASE_URL` in [sts_test_framework/config.py](../src/sts_test_framework/config.py)), report dir = `reports/`. For **prod**, **stage**, or **local**, set `STS_BASE_URL` or pass `--base-url` (see [§5.2](#52-configuration-environment-variables)).
+Defaults: spec = `spec/v3-0-0.json`, base URL = `STS_BASE_URL` or `https://sts-qa.cancer.gov/v2` (same default as `DEFAULT_STS_BASE_URL` in [sts_test_framework/config.py](../src/sts_test_framework/config.py)), report dir = `reports/`. For **prod**, **stage**, or **local**, set `STS_BASE_URL` or pass `--base-url` (see [§5.2](#52-configuration-environment-variables)).
 
 **Example:** Your CI job runs after every deploy. You run `python -m sts_test_framework.cli --report reports/` and publish `reports/report.html` as an artifact so the team can open it and see which endpoints passed or failed. You don’t need pytest in that job—just the CLI and the report files.
 
@@ -822,7 +830,7 @@ Defaults: spec = `spec/v2-6-0.json`, base URL = `STS_BASE_URL` or `https://sts-q
 
 ```bash
 # Custom spec and base URL
-python -m sts_test_framework.cli --spec spec/v2-6-0.json --base-url https://sts.cancer.gov/v2
+python -m sts_test_framework.cli --spec spec/v3-0-0.json --base-url https://sts.cancer.gov/v2
 
 # Write reports to a specific folder
 python -m sts_test_framework.cli --report reports/
@@ -881,7 +889,7 @@ Whether you use **pytest** or the **CLI**, the same pipeline runs: load spec →
 
 **Short summary:**
 
-1. **Load spec** – Read `spec/v2-6-0.json` (or the path you gave); parse as JSON or YAML into a dict with paths and schemas.
+1. **Load spec** – Read `spec/v3-0-0.json` (or the path you gave); parse as JSON or YAML into a dict with paths and schemas.
 2. **Create client** – HTTP client with the chosen base URL (and optional SSL verify from env).
 3. **Discovery** – GET models → nodes → properties → terms, GET tags; build `test_data` with real handles and IDs.
 4. **Generate cases** – For each GET operation in the spec, build positive (200) and optionally negative (404/422) cases using `test_data`.
@@ -894,7 +902,7 @@ A more detailed breakdown of each step is below.
 
 #### Step 1: Load the spec
 
-- **What happens:** The framework reads the spec file from disk (e.g. `spec/v2-6-0.json`). The file may be JSON or YAML; the loader tries to parse it as JSON first, then falls back to YAML if needed.
+- **What happens:** The framework reads the spec file from disk (e.g. `spec/v3-0-0.json`). The file may be JSON or YAML; the loader tries to parse it as JSON first, then falls back to YAML if needed.
 - **Result:** A Python dictionary with at least:
   - `paths` – each key is a path template (e.g. `/v2/models/`, `/v2/id/{id}`); each value describes the HTTP methods and their parameters and responses.
   - `components.schemas` – reusable response/request body schemas (e.g. `Model`, `Node`, `Entity`).
@@ -1094,7 +1102,7 @@ Example:
     STS_BASE_URL: ${{ vars.STS_BASE_URL }}
   run: |
     pip install -e .
-    python -m sts_test_framework.cli --spec spec/v2-6-0.json --report reports/
+    python -m sts_test_framework.cli --spec spec/v3-0-0.json --report reports/
 ```
 
 Or run pytest and optionally run the CLI for reports:
@@ -1164,7 +1172,7 @@ This suite is **not** included in `run_full_suite.sh`.
 - **PV** – Permissible value. One allowed string for a property (the Term `value` on `/edp/.../terms` or on a property `/terms` list).
 - **Query parameter** – Key-value in the URL after `?` (e.g. `skip=0`, `limit=10`).
 - **Schema** – In OpenAPI, the description of a response body (e.g. “object with fields nanoid, handle, version”). Used for contract validation.
-- **Spec** – The OpenAPI specification file (`spec/v2-6-0.json`); the “contract” of the API.
+- **Spec** – The OpenAPI specification file (`spec/v3-0-0.json`); the “contract” of the API.
 - **Tag** – In OpenAPI, a label on an operation (e.g. `id`, `model`, `models`). Used to group endpoints and to filter which tests to run (`--tags`).
 - **test_data** – The dictionary produced by discovery (model_handle, node_handle, etc.) used to fill path and query parameters when generating cases.
 
