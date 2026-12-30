@@ -337,6 +337,13 @@ TEST-500-01 steps 2–4 only. After a model property consumes an EDP, the unique
 - **Regenerate baseline:** `python scripts/generate_model_release_versions_baseline.py` (uses `STS_BASE_URL`; default QA). Re-run when you intentionally ratchet the floor after new releases, or when targeting stage/prod.
 - **Run command:** `pytest tests/test_manual/test_model_release_versions_baseline.py -m model_release_versions -v`
 
+### 3.7.6 Models `full_name` and `include_counts` (DATATEAM-378)
+
+- **Test file:** `tests/test_manual/test_models_include_counts.py`
+- **Marker:** `models_include_counts`
+- **What it checks:** `GET /models/` default and `include_counts=false` are the same ModelInfo list (`full_name` string or null, no `counts`). `include_counts=true` keeps those fields and adds `counts.nodes` / `properties` / `relationships` (integers ≥ 0) on the same (handle, version) set. `include_counts=wat` is **422**. `GET /model/{handle}/latest-version` has no `full_name`. Does not compare to Neo4j or require a specific display name.
+- **Run command:** `pytest tests/test_manual/test_models_include_counts.py -m models_include_counts -v`
+
 ### 3.8 Term-by-value (YAML → STS)
 
 #### 3.8.1 What this is
